@@ -1,4 +1,5 @@
-name: Build APK
+
+name: Build S.O.S APK
 
 on:
   workflow_dispatch:
@@ -6,37 +7,52 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - name: Unzip project
+      - name: Extract cleaned project
         run: |
-          ls -la
-          unzip -q "$(ls *.zip | head -n 1)" -d project
-          ls -la project
+          mkdir -p project
+          unzip -q SOS-YYT-Settings-Cleaned.zip -d project
+          PROJECT_DIR="$(dirname "$(find project -name settings.gradle.kts -print -quit)")"
+          if [ -z "$PROJECT_DIR" ] || [ "$PROJECT_DIR" = "project" ]; then
+            echo "Android project not found!"
+            exit 1
+          fi
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Found project at: $PROJECT_DIR"
 
-      - name: Patch build files (use kapt instead of ksp)
-        working-directory: project/SOS-YYT
+      - name: Patch KSP to KAPT
         run: |
+          cd "$PROJECT_DIR"
+
           sed -i 's|id("com.google.devtools.ksp") version "2.0.20-1.0.25" apply false|id("org.jetbrains.kotlin.kapt") version "2.0.20" apply false|' build.gradle.kts
+
           sed -i 's|id("com.google.devtools.ksp")|id("org.jetbrains.kotlin.kapt")|' app/build.gradle.kts
+
           sed -i 's|ksp("androidx.room:room-compiler:2.6.1")|kapt("androidx.room:room-compiler:2.6.1")|' app/build.gradle.kts
+
           grep -n "kapt" build.gradle.kts app/build.gradle.kts
 
-      - uses: actions/setup-java@v4
+      - name: Setup Java
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
 
-      - uses: gradle/actions/setup-gradle@v4
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.9
 
       - name: Build APK
-        working-directory: project/SOS-YYT
-        run: gradle assembleDebug --no-daemon --stacktrace
+        run: gradle -p "$PROJECT_DIR" assembleDebug --no-daemon --stacktrace
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
         with:
-          name: SOS-YYT-apk
-          path: project/SOS-YYT/app/build/outputs/apk/debug/app-debug.apk
+          name: SOS-YYT-cleaned-APK
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
